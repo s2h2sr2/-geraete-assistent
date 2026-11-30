@@ -1,0 +1,4 @@
+0 Waschmaschine
+1 Toaster
+2 Kühlschrank
+3 Airfryer
