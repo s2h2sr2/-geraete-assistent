@@ -18,7 +18,7 @@ GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # GitHub Raw-URL zu deinem H5-Modell
 # Ersetze USERNAME und REPO mit deinen echten Werten!
-MODELL_URL = "https://raw.githubusercontent.com/s2h2sr2/REPO/-geraete-assistent/models/mein_model.h5"
+MODELL_URL = "https://raw.githubusercontent.com/s2h2sr2/-geraete-assistent/main/models/mein_model.h5"
 
 # ─────────────────────────────────────────────────────────────
 # GERÄTE-INFOS & HÄUFIGE PROBLEME (regelbasiert, kein Gemini)
