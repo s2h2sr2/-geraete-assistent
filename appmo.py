@@ -14,11 +14,11 @@ from tensorflow import keras
 
 # Klassen – Reihenfolge muss exakt dem Training entsprechen!
 # Prüfe mit: print(train_generator.class_indices)
-GERAETE_KLASSEN = ["airfryer", "kühlschrank", "toaster", "waschmaschine"]
+GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # GitHub Raw-URL zu deinem H5-Modell
 # Ersetze USERNAME und REPO mit deinen echten Werten!
-MODELL_URL = "https://raw.githubusercontent.com/USERNAME/REPO/main/models/geraete_modell.h5"
+MODELL_URL = "https://raw.githubusercontent.com/s2h2sr2/REPO/-geraete-assistent/models/mein_model.h5"
 
 # ─────────────────────────────────────────────────────────────
 # GERÄTE-INFOS & HÄUFIGE PROBLEME (regelbasiert, kein Gemini)
