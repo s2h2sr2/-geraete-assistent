@@ -7,18 +7,6 @@ import urllib.parse
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
-import os
-
-@st.cache_resource
-def lade_geraete_modell():
-    # Modell liegt direkt im Repo-Ordner "models/"
-    modell_pfad = os.path.join(os.path.dirname(__file__), "models", "geraete_modell.h5")
-    try:
-        modell = keras.models.load_model(modell_pfad)
-        return modell
-    except Exception as e:
-        st.error(f"❌ Modell nicht gefunden: {e}")
-        return None
 # ─────────────────────────────────────────────────────────────
 # KONFIGURATION
 # ─────────────────────────────────────────────────────────────
@@ -29,7 +17,7 @@ GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # GitHub Raw-URL zu deinem H5-Modell
 # Ersetze USERNAME und REPO mit deinen echten Werten!
-
+MODELL_URL = "https://raw.githubusercontent.com/s2h2sr2/-geraete-assistent/main/models/mein_model.h5"
 # ─────────────────────────────────────────────────────────────
 # GERÄTE-INFOS & HÄUFIGE PROBLEME (regelbasiert, kein Gemini)
 # ─────────────────────────────────────────────────────────────
