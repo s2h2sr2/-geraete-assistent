@@ -7,7 +7,18 @@ import urllib.parse
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
+import os
 
+@st.cache_resource
+def lade_geraete_modell():
+    # Modell liegt direkt im Repo-Ordner "models/"
+    modell_pfad = os.path.join(os.path.dirname(__file__), "models", "geraete_modell.h5")
+    try:
+        modell = keras.models.load_model(modell_pfad)
+        return modell
+    except Exception as e:
+        st.error(f"❌ Modell nicht gefunden: {e}")
+        return None
 # ─────────────────────────────────────────────────────────────
 # KONFIGURATION
 # ─────────────────────────────────────────────────────────────
