@@ -4,3 +4,4 @@ beautifulsoup4
 Pillow
 numpy
 tensorflow==2.13.0
+huggingface_hub
