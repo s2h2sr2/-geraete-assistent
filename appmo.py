@@ -131,13 +131,10 @@ def lade_geraete_modell():
 # ─────────────────────────────────────────────────────────────
 
 def geraet_erkennen(image: Image.Image, modell) -> tuple[str, float, list]:
-    """
-    Erkennt Gerät mit eigenem H5-Modell.
-    Gibt (bestes_gerät, konfidenz%, alle_wahrscheinlichkeiten) zurück.
-    """
-    eingabe_groesse = (224, 224)
-    img_resized = image.convert("RGB").resize(eingabe_groesse)
-    img_array   = np.array(img_resized, dtype=np.float32) / 255.0
+    """Optimiert für Teachable Machine H5-Modelle."""
+    img_resized = image.convert("RGB").resize((224, 224))
+    img_array   = np.array(img_resized, dtype=np.float32)
+    img_array   = (img_array / 127.5) - 1.0   # Teachable Machine Normalisierung!
     img_array   = np.expand_dims(img_array, axis=0)
 
     vorhersage  = modell.predict(img_array, verbose=0)
@@ -145,7 +142,6 @@ def geraet_erkennen(image: Image.Image, modell) -> tuple[str, float, list]:
     konfidenz   = float(np.max(vorhersage[0])) * 100
     geraet      = GERAETE_KLASSEN[klasse_idx]
 
-    # Alle Klassen mit Wahrscheinlichkeiten
     alle = [
         (GERAETE_KLASSEN[i], float(vorhersage[0][i]) * 100)
         for i in range(len(GERAETE_KLASSEN))
@@ -153,7 +149,6 @@ def geraet_erkennen(image: Image.Image, modell) -> tuple[str, float, list]:
     alle.sort(key=lambda x: x[1], reverse=True)
 
     return geraet, konfidenz, alle
-
 
 def duckduckgo_suche(suchanfrage: str, anzahl: int = 5) -> list[dict]:
     """Kostenlose Websuche über DuckDuckGo."""
