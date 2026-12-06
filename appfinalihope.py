@@ -13,16 +13,12 @@ from tensorflow import keras
 # KONFIGURATION
 # ─────────────────────────────────────────────────────────────
 
-HF_API_TOKEN = st.secrets.get("HF_API_TOKEN", "")
-HF_API_URL   = "https://router.huggingface.co/v1/chat/completions"
+GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
-# Diese Modelle werden nacheinander probiert, bis eins funktioniert
-HF_MODELLE = [
-    "Qwen/Qwen2.5-VL-72B-Instruct",
-    "Qwen/Qwen2.5-VL-7B-Instruct",
-    "Qwen/Qwen2.5-VL-32B-Instruct",
-    "Qwen/Qwen2.5-VL-72B-Instruct:hyperbolic",
-    "Qwen/Qwen2.5-VL-7B-Instruct:hyperbolic",
+GEMINI_MODELLE = [
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash-lite",
 ]
 
 # Eigenes Modell – nur 4 Klassen
@@ -129,9 +125,9 @@ def geraet_erkennen_version_a(image: Image.Image, modell):
     return geraet, konfidenz, alle
 
 
-# ── VERSION B: Qwen2.5-VL über Hugging Face ──────────────────
+# ── VERSION B: Google Gemini ─────────────────────────────────
 def geraet_erkennen_version_b(image: Image.Image) -> dict:
-    """Erkennt Gerät, Hersteller und Modell mit Qwen2.5-VL."""
+    """Erkennt Gerät, Hersteller und Modell mit Google Gemini."""
     fehler_antwort = {
         "geraet":       "Unbekannt",
         "hersteller":   "Unbekannt",
@@ -141,8 +137,8 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "fehler":       True,
     }
 
-    if not HF_API_TOKEN:
-        fehler_antwort["roh_antwort"] = "Kein HF_API_TOKEN gesetzt."
+    if not GEMINI_API_KEY:
+        fehler_antwort["roh_antwort"] = "Kein GEMINI_API_KEY gesetzt."
         return fehler_antwort
 
     img_b64 = bild_zu_base64(image)
@@ -155,6 +151,7 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "2. Welcher Hersteller/Marke ist es? (erkennbar an Logos, Aufklebern, Schrift)\n"
         "3. Welches genaue Modell? (erkennbar an Typenschild, Display, Aufkleber)\n"
         "4. Welche Modellnummer? (falls sichtbar)\n\n"
+        "Wenn etwas nicht erkennbar ist, schreibe 'Unbekannt'.\n"
         "Antworte NUR in diesem Format:\n"
         "**Gerät:** ...\n"
         "**Hersteller:** ...\n"
@@ -163,34 +160,31 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
     )
 
     headers = {
-        "Authorization": f"Bearer {HF_API_TOKEN}",
-        "Content-Type":  "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
+        "Content-Type":   "application/json",
+    }
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
+            ]
+        }],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1000},
     }
 
     text = None
     fehler_liste = []
 
-    for modell_id in HF_MODELLE:
-        payload = {
-            "model": modell_id,
-            "messages": [{
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url",
-                     "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}},
-                ],
-            }],
-            "max_tokens": 400,
-            "temperature": 0.2,
-        }
+    for modell_id in GEMINI_MODELLE:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell_id}:generateContent"
         try:
-            response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=90)
+            response = requests.post(url, headers=headers, json=payload, timeout=90)
             if not response.ok:
                 fehler_liste.append(f"{modell_id} → {response.status_code}: {response.text[:200]}")
                 continue
             result = response.json()
-            text = result["choices"][0]["message"]["content"]
+            text = result["candidates"][0]["content"]["parts"][0]["text"]
             break
         except Exception as e:
             fehler_liste.append(f"{modell_id} → {e}")
@@ -199,7 +193,6 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         fehler_antwort["roh_antwort"] = "\n".join(fehler_liste)
         return fehler_antwort
 
-    # Werte aus Antwort extrahieren
     geraet      = "Unbekannt"
     hersteller  = "Unbekannt"
     modell_name = "Unbekannt"
@@ -494,10 +487,10 @@ with st.sidebar:
         st.success("✅ Version A: Eigenes Modell geladen")
     else:
         st.warning("⚠️ Version A: Modell fehlt")
-    if HF_API_TOKEN:
-        st.success("✅ Version B: Qwen2.5-VL bereit")
+    if GEMINI_API_KEY:
+        st.success("✅ Version B: Gemini bereit")
     else:
-        st.error("❌ Version B: Kein HF_API_TOKEN")
+        st.error("❌ Version B: Kein GEMINI_API_KEY")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -586,7 +579,7 @@ else:
 
             modus = st.radio(
                 "🤖 KI-Modell wählen:",
-                options=["Version B: Qwen2.5-VL (alle Geräte)", "Version A: Eigenes Modell (4 Geräte)"],
+                options=["Version B: Gemini (alle Geräte)", "Version A: Eigenes Modell (4 Geräte)"],
                 index=0,
                 horizontal=True,
                 help="Version B erkennt alle Haushaltsgeräte. Version A nur: Waschmaschine, Toaster, Kühlschrank, Airfryer."
@@ -594,7 +587,7 @@ else:
             version_b = "Version B" in modus
 
             if version_b:
-                st.markdown('<span class="version-badge-b">🧠 Qwen2.5-VL – erkennt ALLE Haushaltsgeräte</span>', unsafe_allow_html=True)
+                st.markdown('<span class="version-badge-b">🧠 Gemini – erkennt ALLE Haushaltsgeräte</span>', unsafe_allow_html=True)
             else:
                 st.markdown('<span class="version-badge-a">🏠 Eigenes Modell – nur 4 Geräteklassen</span>', unsafe_allow_html=True)
 
@@ -636,13 +629,13 @@ else:
 
                     # ════════ VERSION B ════════
                     if version_b:
-                        st.markdown('<span class="version-badge-b">🧠 Version B: Qwen2.5-VL</span>', unsafe_allow_html=True)
+                        st.markdown('<span class="version-badge-b">🧠 Version B: Gemini</span>', unsafe_allow_html=True)
 
-                        if not HF_API_TOKEN:
-                            st.error("❌ Kein HF_API_TOKEN in den Streamlit Secrets!")
+                        if not GEMINI_API_KEY:
+                            st.error("❌ Kein GEMINI_API_KEY in den Streamlit Secrets!")
                             st.stop()
 
-                        with st.spinner("🧠 Qwen2.5-VL erkennt Gerät, Hersteller & Modell ..."):
+                        with st.spinner("🧠 Gemini erkennt Gerät, Hersteller & Modell ..."):
                             info = geraet_erkennen_version_b(image)
 
                         if info["fehler"]:
@@ -810,7 +803,7 @@ else:
                 'oder lade ein Foto hoch für eine persönliche Lösung.</p>'
                 '<hr style="border-color:#EFF5FF;">'
                 '<p><span class="version-badge-b">Version B</span> '
-                '&nbsp;🧠 <b>Qwen2.5-VL</b> – erkennt <b>alle</b> Haushaltsgeräte + Hersteller + Modell</p>'
+                '&nbsp;🧠 <b>Gemini</b> – erkennt <b>alle</b> Haushaltsgeräte + Hersteller + Modell</p>'
                 '<p><span class="version-badge-a">Version A</span> '
                 '&nbsp;🏠 <b>Eigenes Modell</b> – nur Waschmaschine, Toaster, Kühlschrank, Airfryer</p>'
                 '</div>',
@@ -825,7 +818,7 @@ st.markdown("---")
 st.markdown(
     '<p style="text-align:center; font-size:0.75rem; color:#888; font-family: Arvo, serif;">'
     '🏠 Version A: Eigenes Keras-Modell (Teachable Machine) | '
-    '🧠 Version B: Qwen2.5-VL (Hugging Face) | '
+    '🧠 Version B: Google Gemini | '
     '🔍 DuckDuckGo | Easy-Fix App</p>',
     unsafe_allow_html=True
 )
