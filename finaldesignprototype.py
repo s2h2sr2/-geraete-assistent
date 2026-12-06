@@ -26,14 +26,14 @@ GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 BASIS_ORDNER = os.path.dirname(os.path.abspath(__file__))
 BILD_ORDNER = os.path.join(BASIS_ORDNER, "images")
 
-# Dateinamen der Bilder im Ordner images
-ICONS = {
-    "home":          "home.png",
-    "hochladen":     "hochladen.png",
-    "historie":      "historie.png",
-    "einstellungen": "einstellungen.png",
+# Stichwörter, nach denen im Ordner images gesucht wird
+ICON_STICHWORTE = {
+    "home":          ["home", "start"],
+    "hochladen":     ["hochlad", "upload", "foto", "kamera"],
+    "historie":      ["histor", "verlauf"],
+    "einstellungen": ["einstell", "settings", "zahnrad"],
+    "logo":          ["logo"],
 }
-LOGO_DATEI = "logo.png"
 
 # ─────────────────────────────────────────────────────────────
 # BASIS-TIPPS (Notlösung)
@@ -114,13 +114,20 @@ def lade_geraete_modell():
 # HILFSFUNKTIONEN
 # ─────────────────────────────────────────────────────────────
 
-def bild_pfad(dateiname):
-    pfad = os.path.join(BILD_ORDNER, dateiname)
-    return pfad if os.path.exists(pfad) else None
+def bild_pfad(schluessel):
+    """Sucht im Ordner images eine PNG-Datei, deren Name ein Stichwort enthält."""
+    if not os.path.isdir(BILD_ORDNER):
+        return None
+    dateien = sorted(os.listdir(BILD_ORDNER))
+    for stichwort in ICON_STICHWORTE.get(schluessel, [schluessel]):
+        for datei in dateien:
+            if stichwort in datei.lower() and datei.lower().endswith(".png"):
+                return os.path.join(BILD_ORDNER, datei)
+    return None
 
 
-def png_als_data_url(dateiname):
-    pfad = bild_pfad(dateiname)
+def png_als_data_url(schluessel):
+    pfad = bild_pfad(schluessel)
     if pfad is None:
         return ""
     with open(pfad, "rb") as f:
@@ -397,9 +404,12 @@ def nav_zeile(icon_key, text, key):
     """Eine Navigationszeile: Icon links, Taste rechts. Gibt True zurück, wenn geklickt."""
     spalte_icon, spalte_taste = st.columns([1, 4], vertical_alignment="center")
     with spalte_icon:
-        pfad = bild_pfad(ICONS[icon_key])
-        if pfad:
-            st.image(pfad, width=40)
+        url = png_als_data_url(icon_key)
+        if url:
+            st.markdown(
+                '<img src="' + url + '" style="width:40px; height:40px; object-fit:contain;">',
+                unsafe_allow_html=True
+            )
     with spalte_taste:
         return st.button(text, key=key, use_container_width=True)
 
@@ -428,25 +438,27 @@ html, body, .stApp,
 }
 
 .title-row {
+    --titel-hoehe: min(7vw, 8rem);
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 1.5rem;
+    flex-wrap: nowrap;
+    gap: 1rem;
     margin: 0 0 0.5rem 0;
 }
 .title-row img {
-    height: 13.4rem;
+    height: var(--titel-hoehe);
     width: auto;
+    flex-shrink: 0;
 }
 .easy-fix-title {
     font-family: 'Black Ops One', cursive !important;
-    font-size: 12.8rem !important;
-    line-height: 1.05 !important;
+    font-size: var(--titel-hoehe) !important;
+    line-height: 1 !important;
     color: #FF914D !important;
     text-align: left !important;
     letter-spacing: 2px;
     margin: 0;
-    word-break: break-word;
+    white-space: nowrap;
 }
 .sidebar-title {
     font-family: 'Black Ops One', cursive !important;
@@ -645,12 +657,23 @@ with st.sidebar:
     else:
         st.error("Version B: Kein GEMINI_API_KEY")
 
+    with st.expander("Bilder-Check"):
+        if not os.path.isdir(BILD_ORDNER):
+            st.write("Ordner images nicht gefunden:")
+            st.code(BILD_ORDNER)
+        else:
+            st.write("Dateien im Ordner images:")
+            st.code("\n".join(sorted(os.listdir(BILD_ORDNER))) or "(leer)")
+            for k in ICON_STICHWORTE:
+                p = bild_pfad(k)
+                st.write(k + ": " + (os.path.basename(p) if p else "nicht gefunden"))
+
 
 # ─────────────────────────────────────────────────────────────
 # HAUPTBEREICH: Titel mit Logo
 # ─────────────────────────────────────────────────────────────
 
-logo_url = png_als_data_url(LOGO_DATEI)
+logo_url = png_als_data_url("logo")
 logo_html = '<img src="' + logo_url + '" alt="Logo">' if logo_url else ""
 st.markdown(
     '<div class="title-row">' + logo_html + '<div class="easy-fix-title">Easy-Fix</div></div>',
