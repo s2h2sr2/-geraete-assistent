@@ -15,7 +15,7 @@ from tensorflow import keras
 # ─────────────────────────────────────────────────────────────
 
 HF_API_TOKEN = st.secrets.get("HF_API_TOKEN", "")
-HF_API_URL   = "https://api-inference.huggingface.co/models/Qwen/Qwen2.5-VL-7B-Instruct"
+HF_API_URL   = "https://router.huggingface.co/v1/chat/completions"
 
 # Eigenes Modell – nur 4 Klassen
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
@@ -162,14 +162,25 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "Authorization": f"Bearer {HF_API_TOKEN}",
         "Content-Type":  "application/json"
     }
-    payload = {
-        "inputs": {
-            "text":  prompt,
-            "image": img_b64
-        },
-        "parameters": {
-            "max_new_tokens": 400,
-            "temperature":    0.2,
+   payload = {
+        "model": "Qwen/Qwen2.5-VL-7B-Instruct",
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url",
+                 "image_url": {"url": f"data:image/png;base64,{img_b64}"}}
+            ]
+        }],
+        "max_tokens": 400,
+        "temperature": 0.2,
+    }
+
+    try:
+        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=60)
+        response.raise_for_status()
+        result = response.json()
+        text = result["choices"][0]["message"]["content"]
         }
     }
 
