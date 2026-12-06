@@ -16,9 +16,7 @@ from tensorflow import keras
 GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
 GEMINI_MODELLE = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite"
 ]
 
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
