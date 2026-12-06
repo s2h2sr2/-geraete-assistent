@@ -21,11 +21,10 @@ GEMINI_MODELLE = [
     "gemini-2.5-flash-lite",
 ]
 
-# Eigenes Modell – nur 4 Klassen
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # ─────────────────────────────────────────────────────────────
-# BASIS-TIPPS PRO GERÄTEKATEGORIE (Notlösung)
+# BASIS-TIPPS (Notlösung)
 # ─────────────────────────────────────────────────────────────
 
 GERAETE_INFO = {
@@ -76,7 +75,7 @@ ALLGEMEINE_TIPPS = [
 ]
 
 # ─────────────────────────────────────────────────────────────
-# MODELL LADEN (Version A – eigenes Keras-Modell)
+# MODELL LADEN (Version A)
 # ─────────────────────────────────────────────────────────────
 
 @st.cache_resource
@@ -103,8 +102,7 @@ def lade_geraete_modell():
 # HILFSFUNKTIONEN
 # ─────────────────────────────────────────────────────────────
 
-def bild_zu_base64(image: Image.Image) -> str:
-    """Verkleinert das Bild und wandelt es in Base64 (JPEG) um."""
+def bild_zu_base64(image):
     image = image.convert("RGB")
     image.thumbnail((1024, 1024))
     buffer = io.BytesIO()
@@ -112,8 +110,7 @@ def bild_zu_base64(image: Image.Image) -> str:
     return base64.b64encode(buffer.getvalue()).decode("utf-8")
 
 
-# ── VERSION A: Eigenes Keras-Modell (nur 4 Geräte) ───────────
-def geraet_erkennen_version_a(image: Image.Image, modell):
+def geraet_erkennen_version_a(image, modell):
     img_resized = image.convert("RGB").resize((224, 224))
     img_array   = np.array(img_resized, dtype=np.float32)
     img_array   = (img_array / 127.5) - 1.0
@@ -132,9 +129,7 @@ def geraet_erkennen_version_a(image: Image.Image, modell):
     return geraet, konfidenz, alle
 
 
-# ── Gemini: allgemeine Anfrage ───────────────────────────────
-def gemini_anfrage(parts: list, max_tokens: int = 1500, temperatur: float = 0.3):
-    """Schickt eine Anfrage an Gemini. Gibt (text, fehlerliste) zurück."""
+def gemini_anfrage(parts, max_tokens=1500, temperatur=0.3):
     headers = {
         "x-goog-api-key": GEMINI_API_KEY,
         "Content-Type":   "application/json",
@@ -159,9 +154,7 @@ def gemini_anfrage(parts: list, max_tokens: int = 1500, temperatur: float = 0.3)
     return None, fehler_liste
 
 
-# ── VERSION B: Gerät erkennen mit Gemini ─────────────────────
-def geraet_erkennen_version_b(image: Image.Image) -> dict:
-    """Erkennt Gerät, Hersteller und Modell mit Google Gemini."""
+def geraet_erkennen_version_b(image):
     fehler_antwort = {
         "geraet":       "Unbekannt",
         "hersteller":   "Unbekannt",
@@ -227,10 +220,7 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
     }
 
 
-# ── Lösung passend zum Problem erzeugen ──────────────────────
-def loesung_generieren(geraet: str, hersteller: str, modell_name: str, problem: str, image=None):
-    """Erstellt eine Lösung, die genau zum beschriebenen Problem passt.
-    Gibt (ursache, schritte, fehlerliste) zurück."""
+def loesung_generieren(geraet, hersteller, modell_name, problem, image=None):
     if not GEMINI_API_KEY:
         return "", [], ["Kein GEMINI_API_KEY gesetzt."]
 
@@ -285,7 +275,7 @@ def loesung_generieren(geraet: str, hersteller: str, modell_name: str, problem: 
     return ursache, schritte, fehler
 
 
-def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list:
+def duckduckgo_suche(suchanfrage, anzahl=6):
     headers = {"User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -320,8 +310,7 @@ def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list:
     return ergebnisse
 
 
-def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str):
-    """Liefert Standard-Tipps (Notlösung) und Web-Quellen."""
+def loesung_suchen(geraet, hersteller, modell_name, problem):
     geraet_lower = geraet.lower()
     tipps = None
     for key in GERAETE_INFO:
@@ -348,13 +337,34 @@ def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str)
     return tipps, quellen
 
 
-def cache_schluessel(geraet: str, problem: str) -> str:
+def cache_schluessel(geraet, problem):
     return f"{geraet.strip().lower()}|||{problem.strip().lower()}"
 
-def cache_speichern(schluessel: str, tipps: list, quellen: list):
+
+def cache_speichern(schluessel, tipps, quellen):
     if "lösungs_cache" not in st.session_state:
         st.session_state["lösungs_cache"] = {}
     st.session_state["lösungs_cache"][schluessel] = {"tipps": tipps, "quellen": quellen}
+
+
+def quellen_anzeigen(liste):
+    for q in liste:
+        st.markdown(
+            '<div class="quelle-box">'
+            '<a href="' + q["link"] + '" target="_blank" style="color:#FF914D; font-weight:700;">'
+            + q["titel"] + '</a><br>'
+            '<span style="font-size:0.85rem; color:#555;">' + q.get("snippet", "") + '</span>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+
+
+def tipps_anzeigen(liste):
+    for i, tipp in enumerate(liste, 1):
+        st.markdown(
+            '<div class="tipp-box"><b>Schritt ' + str(i) + ':</b> ' + tipp + '</div>',
+            unsafe_allow_html=True
+        )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -363,11 +373,10 @@ def cache_speichern(schluessel: str, tipps: list, quellen: list):
 
 st.set_page_config(page_title="Easy-Fix", page_icon=None, layout="wide")
 
-st.markdown("""
+CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Black+Ops+One&display=swap');
 
-/* Roboto für alle Texte */
 html, body, .stApp,
 .stApp p, .stApp li, .stApp td, .stApp th, .stApp label,
 .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6,
@@ -381,7 +390,6 @@ html, body, .stApp,
     color: #1a1a2e !important;
 }
 
-/* Titel: Black Ops One */
 .easy-fix-title {
     font-family: 'Black Ops One', cursive !important;
     font-size: 12.8rem !important;
@@ -443,7 +451,6 @@ html, body, .stApp,
 }
 .stButton > button:hover { background-color: #e07a35 !important; }
 
-/* Großer Startbutton: gleiche Größe wie die frühere Willkommen-Box */
 .st-key-start_upload .stButton > button {
     width: 100% !important;
     min-height: 200px !important;
@@ -522,11 +529,10 @@ html, body, .stApp,
     margin-bottom: 0.5rem;
 }
 hr { border-color: #C3D8FF !important; }
-textarea, input {
-    border-radius: 8px !important;
-}
+textarea, input { border-radius: 8px !important; }
 </style>
-""", unsafe_allow_html=True)
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -579,7 +585,7 @@ with st.sidebar:
     st.markdown("### Zuletzt gesucht")
     if st.session_state["zuletzt_gesucht"]:
         for eintrag in reversed(st.session_state["zuletzt_gesucht"][-5:]):
-            st.markdown(f'<span class="tag">{eintrag}</span>', unsafe_allow_html=True)
+            st.markdown('<span class="tag">' + eintrag + '</span>', unsafe_allow_html=True)
     else:
         st.caption("Noch keine Suchen.")
 
@@ -614,7 +620,10 @@ ansicht = st.session_state.get("ansicht", "home")
 # ── PROFIL ───────────────────────────────────────────────────
 if ansicht == "profil":
     st.markdown("## Profil")
-    st.markdown('<div class="card"><h4>Dein Profil</h4><p>Gespeicherte Geräte erscheinen hier.</p></div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="card"><h4>Dein Profil</h4><p>Gespeicherte Geräte erscheinen hier.</p></div>',
+        unsafe_allow_html=True
+    )
     if st.button("← Zurück"):
         st.session_state["ansicht"] = "home"
         st.rerun()
@@ -627,13 +636,12 @@ elif ansicht == "historie":
         for key, val in cache.items():
             geraet_teil, problem_teil = key.split("|||")
             st.markdown(
-                f'<div class="card"><h4>{geraet_teil.title()}</h4>'
-                f'<p><b>Problem:</b> {problem_teil}</p></div>',
+                '<div class="card"><h4>' + geraet_teil.title() + '</h4>'
+                '<p><b>Problem:</b> ' + problem_teil + '</p></div>',
                 unsafe_allow_html=True
             )
             with st.expander("Lösung anzeigen"):
-                for i, tipp in enumerate(val.get("tipps", []), 1):
-                    st.markdown(f'<div class="tipp-box"><b>Schritt {i}:</b> {tipp}</div>', unsafe_allow_html=True)
+                tipps_anzeigen(val.get("tipps", []))
                 if val.get("quellen"):
                     st.markdown("**Web-Quellen:**")
                     for q in val["quellen"]:
@@ -667,7 +675,7 @@ else:
     with col_links:
         st.markdown("### Oft gefragt")
         for frage in st.session_state["oft_gefragt"]:
-            if st.button(frage, key=f"frage_{frage}", use_container_width=True):
+            if st.button(frage, key="frage_" + frage, use_container_width=True):
                 st.session_state["aktive_frage"]       = frage
                 st.session_state["frage_quellen"]      = []
                 st.session_state["frage_geladen"]      = False
@@ -751,34 +759,26 @@ else:
                         modell_name = info["modell"]
                         modellnr    = info.get("modellnummer", "")
 
-                        modellnr_zeile = ""
+                        stil_label = "color:#FF914D; font-weight:700; padding:5px 14px 5px 0;"
+                        html_box = (
+                            '<div class="modell-box"><table style="width:100%;">'
+                            '<tr><td style="' + stil_label + ' width:140px;">Gerät</td>'
+                            '<td style="font-weight:700; font-size:1.1rem;">' + geraet + '</td></tr>'
+                            '<tr><td style="' + stil_label + '">Hersteller</td>'
+                            '<td style="font-weight:700;">' + hersteller + '</td></tr>'
+                            '<tr><td style="' + stil_label + '">Modell</td>'
+                            '<td>' + modell_name + '</td></tr>'
+                        )
                         if modellnr:
-                            modellnr_zeile = (
-                                "<tr><td style='color:#FF914D;font-weight:700;padding:5px 14px 5px 0;'>"
-                                "Modellnr.</td><td>" + modellnr + "</td></tr>"
+                            html_box += (
+                                '<tr><td style="' + stil_label + '">Modellnr.</td>'
+                                '<td>' + modellnr + '</td></tr>'
                             )
+                        html_box += '</table></div>'
 
                         st.success("Gerät erkannt!")
                         st.markdown("### Erkanntes Gerät:")
-                        st.markdown(f"""
-<div class="modell-box">
-    <table style="width:100%;">
-        <tr>
-            <td style="color:#FF914D; font-weight:700; padding:5px 14px 5px 0; width:140px;">Gerät</td>
-            <td style="font-weight:700; font-size:1.1rem;">{geraet}</td>
-        </tr>
-        <tr>
-            <td style="color:#FF914D; font-weight:700; padding:5px 14px 5px 0;">Hersteller</td>
-            <td style="font-weight:700;">{hersteller}</td>
-        </tr>
-        <tr>
-            <td style="color:#FF914D; font-weight:700; padding:5px 14px 5px 0;">Modell</td>
-            <td>{modell_name}</td>
-        </tr>
-        {modellnr_zeile}
-    </table>
-</div>
-""", unsafe_allow_html=True)
+                        st.markdown(html_box, unsafe_allow_html=True)
 
                     # ════════ VERSION A ════════
                     else:
@@ -793,13 +793,121 @@ else:
                             hersteller  = "Unbekannt"
                             modell_name = "Unbekannt"
 
+                        html_konf = (
+                            '<div class="konfidenz-box">'
+                            '<h3 style="color:#FF914D; margin:0;">' + geraet.upper() + '</h3>'
+                            '<p style="margin:0.4rem 0 0 0; color:#555;">Konfidenz: <b>'
+                            + f"{konfidenz:.1f}" + '%</b></p>'
+                            '<p style="margin:0.2rem 0 0 0; font-size:0.8rem; color:#888;">'
+                            'Hersteller &amp; Modell: nur mit Version B erkennbar</p>'
+                            '</div>'
+                        )
+
                         st.success("Gerät erkannt!")
                         st.markdown("### Erkanntes Gerät:")
-                        st.markdown(f"""
-<div class="konfidenz-box">
-    <h3 style="color:#FF914D; margin:0;">{geraet.upper()}</h3>
-    <p style="margin:0.4rem 0 0 0; color:#555;">
-        Konfidenz: <b>{konfidenz:.1f}%</b>
-    </p>
-    <p style="margin:0.2rem 0 0 0; font-size:0.8rem; color:#888;">
-        Hersteller & Modell: nur mit Version B er
+                        st.markdown(html_konf, unsafe_allow_html=True)
+
+                        with st.expander("Alle Erkennungswerte"):
+                            for g, w in alle:
+                                st.progress(int(w), text=f"{g.title()}: {w:.1f}%")
+
+                    # ════════ PASSENDE LÖSUNG ════════
+                    with st.spinner("Gemini sucht eine Lösung für dein Problem ..."):
+                        ursache, schritte, ki_fehler = loesung_generieren(
+                            geraet, hersteller, modell_name, problem_text, image
+                        )
+
+                    with st.spinner("Suche passende Web-Quellen ..."):
+                        basis_tipps, quellen = loesung_suchen(geraet, hersteller, modell_name, problem_text)
+
+                    kurz = f"{geraet}: {problem_text[:30]}..."
+                    if kurz not in st.session_state["zuletzt_gesucht"]:
+                        st.session_state["zuletzt_gesucht"].append(kurz)
+
+                    if schritte:
+                        tipps = schritte
+                        st.success("Lösung für dein Problem gefunden!")
+                        if ursache:
+                            st.markdown(
+                                '<div class="modell-box"><b>Wahrscheinlichste Ursache:</b><br>'
+                                + ursache + '</div>',
+                                unsafe_allow_html=True
+                            )
+                        st.markdown("### So behebst du dein Problem:")
+                    else:
+                        tipps = basis_tipps
+                        st.warning("Die KI konnte gerade keine passende Lösung erstellen. Hier sind allgemeine Tipps:")
+                        if ki_fehler:
+                            with st.expander("Technische Details"):
+                                st.code("\n".join(ki_fehler))
+
+                    cache_speichern(cache_schluessel(geraet, problem_text), tipps, quellen)
+
+                    tipps_anzeigen(tipps)
+
+                    st.caption("KI-Antworten können Fehler enthalten. Bei Strom, Gas oder Wasser im Gerät: lieber eine Fachperson fragen.")
+
+                    if quellen:
+                        st.markdown("### Passende Web-Quellen:")
+                        quellen_anzeigen(quellen)
+                    else:
+                        st.info("Keine Web-Quellen gefunden. Versuche eine genauere Beschreibung.")
+
+        # ── FALL 2: Oft gefragt ────────────────────
+        elif st.session_state["aktive_frage"]:
+            frage = st.session_state["aktive_frage"]
+            st.markdown("### " + frage)
+            st.markdown("---")
+
+            geraet_key = None
+            for key in GERAETE_INFO:
+                if key in frage.lower():
+                    geraet_key = key
+                    break
+
+            if geraet_key:
+                tipps = GERAETE_INFO[geraet_key].get("basis_tipps", [])
+                st.markdown("**" + geraet_key.title() + "**")
+                st.markdown("### Hier ist wie du es reparierst:")
+            else:
+                tipps = ALLGEMEINE_TIPPS
+                st.markdown("### Allgemeine Tipps:")
+
+            tipps_anzeigen(tipps)
+
+            if not st.session_state["frage_geladen"]:
+                with st.spinner("Suche online nach weiteren Infos ..."):
+                    quellen = duckduckgo_suche(frage + " Reparatur Lösung")
+                    st.session_state["frage_quellen"] = quellen
+                    st.session_state["frage_geladen"] = True
+
+            if st.session_state["frage_quellen"]:
+                st.markdown("### Weitere Infos im Web:")
+                quellen_anzeigen(st.session_state["frage_quellen"])
+
+            if st.button("← Zurück zur Übersicht"):
+                st.session_state["aktive_frage"]  = None
+                st.session_state["frage_quellen"] = []
+                st.session_state["frage_geladen"] = False
+                st.rerun()
+
+        # ── FALL 3: Startansicht ───────────────────
+        else:
+            with st.container(key="start_upload"):
+                if st.button("Foto hochladen & Problem beschreiben", key="start_upload_btn"):
+                    st.session_state["upload_modal_offen"] = True
+                    st.session_state["aktive_frage"]       = None
+                    st.rerun()
+
+# ─────────────────────────────────────────────────────────────
+# FOOTER
+# ─────────────────────────────────────────────────────────────
+
+st.markdown("---")
+st.markdown(
+    '<p style="text-align:center; font-size:0.75rem; color:#888;">'
+    'Version A: Eigenes Keras-Modell (Teachable Machine) | '
+    'Version B: Google Gemini | '
+    'DuckDuckGo | Easy-Fix App</p>',
+    unsafe_allow_html=True
+)
