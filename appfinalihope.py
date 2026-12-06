@@ -123,14 +123,7 @@ def geraet_erkennen_version_a(image: Image.Image, modell) -> tuple[str, float, l
 
 # ── VERSION B: Qwen2.5-VL (unbegrenzte Geräte) ───────────────
 def geraet_erkennen_version_b(image: Image.Image) -> dict:
-    """
-    Erkennt mit Qwen2.5-VL:
-    - Gerätekategorie (beliebiges Haushaltsgerät)
-    - Hersteller
-    - Modell
-    - Modellnummer
-    Kein Training nötig – erkennt alle Geräte!
-    """
+    """Erkennt Gerät, Hersteller und Modell mit Qwen2.5-VL."""
     if not HF_API_TOKEN:
         return {
             "geraet":       "Unbekannt",
@@ -162,7 +155,8 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "Authorization": f"Bearer {HF_API_TOKEN}",
         "Content-Type":  "application/json"
     }
-   payload = {
+
+    payload = {
         "model": "Qwen/Qwen2.5-VL-7B-Instruct",
         "messages": [{
             "role": "user",
@@ -181,20 +175,6 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         response.raise_for_status()
         result = response.json()
         text = result["choices"][0]["message"]["content"]
-        }
-    }
-
-    try:
-        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=60)
-        response.raise_for_status()
-        result = response.json()
-
-        if isinstance(result, list) and len(result) > 0:
-            text = result[0].get("generated_text", "")
-        elif isinstance(result, dict):
-            text = result.get("generated_text", str(result))
-        else:
-            text = str(result)
 
         # Werte aus Antwort extrahieren
         geraet      = "Unbekannt"
@@ -208,10 +188,10 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
                 geraet      = z.replace("Gerät:", "").strip()
             elif z.startswith("Hersteller:"):
                 hersteller  = z.replace("Hersteller:", "").strip()
-            elif z.startswith("Modell:"):
-                modell_name = z.replace("Modell:", "").strip()
             elif z.startswith("Modellnummer:"):
                 modellnr    = z.replace("Modellnummer:", "").strip()
+            elif z.startswith("Modell:"):
+                modell_name = z.replace("Modell:", "").strip()
 
         return {
             "geraet":       geraet,
@@ -231,7 +211,6 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
             "roh_antwort":  f"Fehler: {e}",
             "fehler":       True,
         }
-
 
 def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list[dict]:
     headers = {"User-Agent": (
