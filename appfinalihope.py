@@ -15,7 +15,7 @@ from tensorflow import keras
 # ─────────────────────────────────────────────────────────────
 
 HF_API_TOKEN = st.secrets.get("HF_API_TOKEN", "")
-HF_API_URL   = "https://router.huggingface.co/v1/chat/completions"
+HF_API_URL = "https://router.huggingface.co/v1/chat/completions"
 
 # Eigenes Modell – nur 4 Klassen
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
