@@ -1,7 +1,6 @@
 streamlit
 requests
 beautifulsoup4
-Pillow
-numpy
-tensorflow==2.13.0
-huggingface_hub
+pillow
+numpy<2
+tensorflow==2.15.0
