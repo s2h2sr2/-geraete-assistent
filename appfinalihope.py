@@ -16,14 +16,16 @@ from tensorflow import keras
 GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
 GEMINI_MODELLE = [
-    "gemini-3.5-flash-lite"
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash-lite",
 ]
 
 # Eigenes Modell – nur 4 Klassen
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # ─────────────────────────────────────────────────────────────
-# BASIS-TIPPS PRO GERÄTEKATEGORIE
+# BASIS-TIPPS PRO GERÄTEKATEGORIE (Notlösung)
 # ─────────────────────────────────────────────────────────────
 
 GERAETE_INFO = {
@@ -123,7 +125,34 @@ def geraet_erkennen_version_a(image: Image.Image, modell):
     return geraet, konfidenz, alle
 
 
-# ── VERSION B: Google Gemini ─────────────────────────────────
+# ── Gemini: allgemeine Anfrage ───────────────────────────────
+def gemini_anfrage(parts: list, max_tokens: int = 1500, temperatur: float = 0.3):
+    """Schickt eine Anfrage an Gemini. Gibt (text, fehlerliste) zurück."""
+    headers = {
+        "x-goog-api-key": GEMINI_API_KEY,
+        "Content-Type":   "application/json",
+    }
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {"temperature": temperatur, "maxOutputTokens": max_tokens},
+    }
+    fehler_liste = []
+    for modell_id in GEMINI_MODELLE:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell_id}:generateContent"
+        try:
+            response = requests.post(url, headers=headers, json=payload, timeout=90)
+            if not response.ok:
+                fehler_liste.append(f"{modell_id} → {response.status_code}: {response.text[:200]}")
+                continue
+            result = response.json()
+            text = result["candidates"][0]["content"]["parts"][0]["text"]
+            return text, fehler_liste
+        except Exception as e:
+            fehler_liste.append(f"{modell_id} → {e}")
+    return None, fehler_liste
+
+
+# ── VERSION B: Gerät erkennen mit Gemini ─────────────────────
 def geraet_erkennen_version_b(image: Image.Image) -> dict:
     """Erkennt Gerät, Hersteller und Modell mit Google Gemini."""
     fehler_antwort = {
@@ -138,8 +167,6 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
     if not GEMINI_API_KEY:
         fehler_antwort["roh_antwort"] = "Kein GEMINI_API_KEY gesetzt."
         return fehler_antwort
-
-    img_b64 = bild_zu_base64(image)
 
     prompt = (
         "Du bist ein Experte für Haushaltsgeräte.\n"
@@ -157,35 +184,11 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "**Modellnummer:** ...\n"
     )
 
-    headers = {
-        "x-goog-api-key": GEMINI_API_KEY,
-        "Content-Type":   "application/json",
-    }
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
-            ]
-        }],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1000},
-    }
-
-    text = None
-    fehler_liste = []
-
-    for modell_id in GEMINI_MODELLE:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell_id}:generateContent"
-        try:
-            response = requests.post(url, headers=headers, json=payload, timeout=90)
-            if not response.ok:
-                fehler_liste.append(f"{modell_id} → {response.status_code}: {response.text[:200]}")
-                continue
-            result = response.json()
-            text = result["candidates"][0]["content"]["parts"][0]["text"]
-            break
-        except Exception as e:
-            fehler_liste.append(f"{modell_id} → {e}")
+    parts = [
+        {"text": prompt},
+        {"inline_data": {"mime_type": "image/jpeg", "data": bild_zu_base64(image)}},
+    ]
+    text, fehler_liste = gemini_anfrage(parts, max_tokens=1000, temperatur=0.2)
 
     if text is None:
         fehler_antwort["roh_antwort"] = "\n".join(fehler_liste)
@@ -215,6 +218,64 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
         "roh_antwort":  text,
         "fehler":       False,
     }
+
+
+# ── Lösung passend zum Problem erzeugen ──────────────────────
+def loesung_generieren(geraet: str, hersteller: str, modell_name: str, problem: str, image=None):
+    """Erstellt eine Lösung, die genau zum beschriebenen Problem passt.
+    Gibt (ursache, schritte, fehlerliste) zurück."""
+    if not GEMINI_API_KEY:
+        return "", [], ["Kein GEMINI_API_KEY gesetzt."]
+
+    geraet_text = geraet
+    if hersteller not in ("Unbekannt", "Nicht erkannt", ""):
+        geraet_text += f", Hersteller {hersteller}"
+    if modell_name not in ("Unbekannt", "Nicht erkannt", ""):
+        geraet_text += f", Modell {modell_name}"
+
+    prompt = (
+        "Du bist ein erfahrener Reparatur-Experte für Haushaltsgeräte.\n"
+        f"Gerät: {geraet_text}\n"
+        f"Problem laut Nutzer: {problem}\n\n"
+        "Gib eine Lösung, die GENAU zu diesem Problem passt. "
+        "Keine allgemeinen Pflege- oder Standardtipps, die nichts mit dem Problem zu tun haben.\n"
+        "Gehe so vor:\n"
+        "- Nenne zuerst die wahrscheinlichste Ursache.\n"
+        "- Danach 4 bis 7 konkrete Schritte, in der Reihenfolge: erst einfache Prüfungen, "
+        "dann aufwendigere Maßnahmen.\n"
+        "- Sage bei jedem Schritt, was man genau tun oder prüfen soll und woran man erkennt, "
+        "ob es die Ursache war.\n"
+        "- Der erste Schritt ist ein kurzer Sicherheitshinweis, der zum Problem passt "
+        "(z. B. Stecker ziehen).\n"
+        "- Wenn das Problem gefährlich ist (Strom, Gas, Wasser im Gerät) oder nur ein Fachbetrieb "
+        "helfen kann, sage das ehrlich im letzten Schritt.\n"
+        "- Wenn du ein Foto siehst, beziehe dich auf sichtbare Details.\n"
+        "- Schreibe auf Deutsch, einfach und klar, ohne Markdown-Formatierung (keine Sternchen).\n\n"
+        "Antworte NUR in diesem Format:\n"
+        "URSACHE: ...\n"
+        "SCHRITT: ...\n"
+        "SCHRITT: ...\n"
+    )
+
+    parts = [{"text": prompt}]
+    if image is not None:
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": bild_zu_base64(image)}})
+
+    text, fehler = gemini_anfrage(parts)
+    if text is None:
+        return "", [], fehler
+
+    ursache = ""
+    schritte = []
+    for zeile in text.split("\n"):
+        z = zeile.replace("**", "").strip()
+        if z.upper().startswith("URSACHE:"):
+            ursache = z[len("URSACHE:"):].strip()
+        elif z.upper().startswith("SCHRITT:"):
+            schritt = z[len("SCHRITT:"):].strip()
+            if schritt:
+                schritte.append(schritt)
+    return ursache, schritte, fehler
 
 
 def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list:
@@ -253,6 +314,7 @@ def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list:
 
 
 def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str):
+    """Liefert Standard-Tipps (Notlösung) und Web-Quellen."""
     geraet_lower = geraet.lower()
     tipps = None
     for key in GERAETE_INFO:
@@ -708,23 +770,44 @@ else:
                                 g_emoji = GERAETE_INFO.get(g, {}).get("emoji", "🔧")
                                 st.progress(int(w), text=f"{g_emoji} {g.title()}: {w:.1f}%")
 
-                    # ════════ ONLINE-SUCHE ════════
-                    with st.spinner(f"🌐 Suche online nach Lösung für {geraet} {hersteller} {modell_name} ..."):
-                        tipps, quellen = loesung_suchen(geraet, hersteller, modell_name, problem_text)
+                    # ════════ PASSENDE LÖSUNG ════════
+                    with st.spinner("🧠 Gemini sucht eine Lösung für dein Problem ..."):
+                        ursache, schritte, ki_fehler = loesung_generieren(
+                            geraet, hersteller, modell_name, problem_text, image
+                        )
+
+                    with st.spinner("🌐 Suche passende Web-Quellen ..."):
+                        basis_tipps, quellen = loesung_suchen(geraet, hersteller, modell_name, problem_text)
 
                     kurz = f"{geraet}: {problem_text[:30]}..."
                     if kurz not in st.session_state["zuletzt_gesucht"]:
                         st.session_state["zuletzt_gesucht"].append(kurz)
 
+                    if schritte:
+                        tipps = schritte
+                        st.success("✅ Lösung für dein Problem gefunden!")
+                        if ursache:
+                            st.markdown(
+                                f'<div class="modell-box"><b>🔍 Wahrscheinlichste Ursache:</b><br>{ursache}</div>',
+                                unsafe_allow_html=True
+                            )
+                        st.markdown("### 🛠️ So behebst du dein Problem:")
+                    else:
+                        tipps = basis_tipps
+                        st.warning("⚠️ Die KI konnte gerade keine passende Lösung erstellen. Hier sind allgemeine Tipps:")
+                        if ki_fehler:
+                            with st.expander("Technische Details"):
+                                st.code("\n".join(ki_fehler))
+
                     cache_speichern(cache_schluessel(geraet, problem_text), tipps, quellen)
 
-                    st.success("✅ Lösung gefunden!")
-                    st.markdown("### 🛠️ Hier ist wie du es reparierst:")
                     for i, tipp in enumerate(tipps, 1):
                         st.markdown(
                             f'<div class="tipp-box"><b>Schritt {i}:</b> {tipp}</div>',
                             unsafe_allow_html=True
                         )
+
+                    st.caption("KI-Antworten können Fehler enthalten. Bei Strom, Gas oder Wasser im Gerät: lieber eine Fachperson fragen.")
 
                     if quellen:
                         st.markdown("### 🔗 Passende Web-Quellen:")
