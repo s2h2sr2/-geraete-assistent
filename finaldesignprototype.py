@@ -622,7 +622,7 @@ with st.sidebar:
     st.markdown("---")
 
     st.markdown("### Navigation")
-    if nav_zeile("home", "Home", "nav_home", hoch=8):
+    if nav_zeile("home", "Home", "nav_home", hoch=12):
         zur_startseite()
         st.rerun()
     if nav_zeile("historie", "Historie", "nav_historie", hoch=6):
