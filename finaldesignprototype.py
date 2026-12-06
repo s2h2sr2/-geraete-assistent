@@ -16,10 +16,24 @@ from tensorflow import keras
 GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
 GEMINI_MODELLE = [
-    "gemini-3.5-flash-lite"
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
 ]
 
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
+
+BASIS_ORDNER = os.path.dirname(os.path.abspath(__file__))
+BILD_ORDNER = os.path.join(BASIS_ORDNER, "images")
+
+# Dateinamen der Bilder im Ordner images
+ICONS = {
+    "home":          "home.png",
+    "hochladen":     "hochladen.png",
+    "historie":      "historie.png",
+    "einstellungen": "einstellungen.png",
+}
+LOGO_DATEI = "logo.png"
 
 # ─────────────────────────────────────────────────────────────
 # BASIS-TIPPS (Notlösung)
@@ -78,7 +92,7 @@ ALLGEMEINE_TIPPS = [
 
 @st.cache_resource
 def lade_geraete_modell():
-    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+    ordner = os.path.join(BASIS_ORDNER, "models")
     kandidaten = [
         os.path.join(ordner, "mein_model.h5"),
         os.path.join(ordner, "keras_model.h5"),
@@ -99,6 +113,20 @@ def lade_geraete_modell():
 # ─────────────────────────────────────────────────────────────
 # HILFSFUNKTIONEN
 # ─────────────────────────────────────────────────────────────
+
+def bild_pfad(dateiname):
+    pfad = os.path.join(BILD_ORDNER, dateiname)
+    return pfad if os.path.exists(pfad) else None
+
+
+def png_als_data_url(dateiname):
+    pfad = bild_pfad(dateiname)
+    if pfad is None:
+        return ""
+    with open(pfad, "rb") as f:
+        daten = base64.b64encode(f.read()).decode("utf-8")
+    return "data:image/png;base64," + daten
+
 
 def bild_zu_base64(image):
     image = image.convert("RGB")
@@ -365,6 +393,17 @@ def tipps_anzeigen(liste):
         )
 
 
+def nav_zeile(icon_key, text, key):
+    """Eine Navigationszeile: Icon links, Taste rechts. Gibt True zurück, wenn geklickt."""
+    spalte_icon, spalte_taste = st.columns([1, 4], vertical_alignment="center")
+    with spalte_icon:
+        pfad = bild_pfad(ICONS[icon_key])
+        if pfad:
+            st.image(pfad, width=40)
+    with spalte_taste:
+        return st.button(text, key=key, use_container_width=True)
+
+
 # ─────────────────────────────────────────────────────────────
 # SEITEN-KONFIGURATION & CSS
 # ─────────────────────────────────────────────────────────────
@@ -388,6 +427,17 @@ html, body, .stApp,
     color: #1a1a2e !important;
 }
 
+.title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    margin: 0 0 0.5rem 0;
+}
+.title-row img {
+    height: 13.4rem;
+    width: auto;
+}
 .easy-fix-title {
     font-family: 'Black Ops One', cursive !important;
     font-size: 12.8rem !important;
@@ -395,7 +445,7 @@ html, body, .stApp,
     color: #FF914D !important;
     text-align: left !important;
     letter-spacing: 2px;
-    margin: 0 0 0.5rem 0;
+    margin: 0;
     word-break: break-word;
 }
 .sidebar-title {
@@ -428,7 +478,10 @@ html, body, .stApp,
     border: none !important;
     border-radius: 8px !important;
     font-weight: 700 !important;
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.2rem;
+}
+[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
 }
 .card {
     background-color: white;
@@ -448,23 +501,6 @@ html, body, .stApp,
     padding: 0.5rem 1.5rem !important;
 }
 .stButton > button:hover { background-color: #e07a35 !important; }
-
-.st-key-start_upload .stButton > button {
-    width: 100% !important;
-    min-height: 200px !important;
-    background-color: white !important;
-    color: #FF914D !important;
-    border: none !important;
-    border-left: 4px solid #FF914D !important;
-    border-radius: 12px !important;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.08) !important;
-    font-size: 1.6rem !important;
-    font-weight: 700 !important;
-}
-.st-key-start_upload .stButton > button:hover {
-    background-color: #FFF4EC !important;
-    color: #e07a35 !important;
-}
 
 .tag {
     display: inline-block;
@@ -538,12 +574,11 @@ st.markdown(CSS, unsafe_allow_html=True)
 # ─────────────────────────────────────────────────────────────
 
 defaults = {
-    "ansicht":            "home",
-    "zuletzt_gesucht":    [],
-    "upload_modal_offen": False,
-    "aktive_frage":       None,
-    "frage_quellen":      [],
-    "frage_geladen":      False,
+    "ansicht":         "home",
+    "zuletzt_gesucht": [],
+    "aktive_frage":    None,
+    "frage_quellen":   [],
+    "frage_geladen":   False,
     "oft_gefragt": [
         "Waschmaschine schleudert nicht",
         "Kühlschrank kühlt nicht mehr richtig",
@@ -560,6 +595,13 @@ for key, val in defaults.items():
 geraete_modell, modell_fehler = lade_geraete_modell()
 
 
+def zur_startseite():
+    st.session_state["ansicht"] = "home"
+    st.session_state["aktive_frage"] = None
+    st.session_state["frage_quellen"] = []
+    st.session_state["frage_geladen"] = False
+
+
 # ─────────────────────────────────────────────────────────────
 # SIDEBAR
 # ─────────────────────────────────────────────────────────────
@@ -569,15 +611,18 @@ with st.sidebar:
     st.markdown("---")
 
     st.markdown("### Navigation")
-    if st.button("Profil"):
-        st.session_state["ansicht"] = "profil"
-        st.session_state["upload_modal_offen"] = False
-    if st.button("Historie"):
+    if nav_zeile("home", "Home", "nav_home"):
+        zur_startseite()
+        st.rerun()
+    if nav_zeile("hochladen", "Foto hochladen", "nav_hochladen"):
+        zur_startseite()
+        st.rerun()
+    if nav_zeile("historie", "Historie", "nav_historie"):
         st.session_state["ansicht"] = "historie"
-        st.session_state["upload_modal_offen"] = False
-    if st.button("Einstellungen"):
+        st.rerun()
+    if nav_zeile("einstellungen", "Einstellungen", "nav_einstellungen"):
         st.session_state["ansicht"] = "einstellungen"
-        st.session_state["upload_modal_offen"] = False
+        st.rerun()
 
     st.markdown("---")
     st.markdown("### Zuletzt gesucht")
@@ -602,10 +647,15 @@ with st.sidebar:
 
 
 # ─────────────────────────────────────────────────────────────
-# HAUPTBEREICH
+# HAUPTBEREICH: Titel mit Logo
 # ─────────────────────────────────────────────────────────────
 
-st.markdown('<div class="easy-fix-title">Easy-Fix</div>', unsafe_allow_html=True)
+logo_url = png_als_data_url(LOGO_DATEI)
+logo_html = '<img src="' + logo_url + '" alt="Logo">' if logo_url else ""
+st.markdown(
+    '<div class="title-row">' + logo_html + '<div class="easy-fix-title">Easy-Fix</div></div>',
+    unsafe_allow_html=True
+)
 st.markdown(
     '<p class="untertitel">'
     'Fotografiere dein Gerät – die KI findet Hersteller, Modell und Lösung.</p>',
@@ -615,19 +665,8 @@ st.markdown("---")
 
 ansicht = st.session_state.get("ansicht", "home")
 
-# ── PROFIL ───────────────────────────────────────────────────
-if ansicht == "profil":
-    st.markdown("## Profil")
-    st.markdown(
-        '<div class="card"><h4>Dein Profil</h4><p>Gespeicherte Geräte erscheinen hier.</p></div>',
-        unsafe_allow_html=True
-    )
-    if st.button("← Zurück"):
-        st.session_state["ansicht"] = "home"
-        st.rerun()
-
 # ── HISTORIE ─────────────────────────────────────────────────
-elif ansicht == "historie":
+if ansicht == "historie":
     st.markdown("## Suchverlauf")
     cache = st.session_state.get("lösungs_cache", {})
     if cache:
@@ -647,26 +686,21 @@ elif ansicht == "historie":
     else:
         st.info("Noch keine gespeicherten Lösungen.")
     if st.button("← Zurück"):
-        st.session_state["ansicht"] = "home"
+        zur_startseite()
         st.rerun()
 
 # ── EINSTELLUNGEN ─────────────────────────────────────────────
 elif ansicht == "einstellungen":
     st.markdown("## Einstellungen")
     if st.button("Home"):
-        st.session_state["ansicht"] = "home"
-        st.session_state["aktive_frage"] = None
-        st.session_state["upload_modal_offen"] = False
+        zur_startseite()
         st.rerun()
     if st.button("Alle gespeicherten Lösungen löschen"):
         st.session_state["lösungs_cache"] = {}
         st.session_state["zuletzt_gesucht"] = []
         st.success("Cache geleert!")
-    if st.button("← Zurück"):
-        st.session_state["ansicht"] = "home"
-        st.rerun()
 
-# ── HAUPTSEITE ────────────────────────────────────────────────
+# ── STARTSEITE ────────────────────────────────────────────────
 else:
     col_links, col_rechts = st.columns([1, 2], gap="large")
 
@@ -674,17 +708,52 @@ else:
         st.markdown("### Oft gefragt")
         for frage in st.session_state["oft_gefragt"]:
             if st.button(frage, key="frage_" + frage, use_container_width=True):
-                st.session_state["aktive_frage"]       = frage
-                st.session_state["frage_quellen"]      = []
-                st.session_state["frage_geladen"]      = False
-                st.session_state["upload_modal_offen"] = False
+                st.session_state["aktive_frage"]  = frage
+                st.session_state["frage_quellen"] = []
+                st.session_state["frage_geladen"] = False
                 st.rerun()
 
     with col_rechts:
 
-        # ── FALL 1: Upload ─────────────────────────
-        if st.session_state["upload_modal_offen"]:
-            st.markdown("### Gerät fotografieren & Problem beschreiben")
+        # ── Oft gefragt: Antwort anzeigen ──────────
+        if st.session_state["aktive_frage"]:
+            frage = st.session_state["aktive_frage"]
+            st.markdown("### " + frage)
+            st.markdown("---")
+
+            geraet_key = None
+            for key in GERAETE_INFO:
+                if key in frage.lower():
+                    geraet_key = key
+                    break
+
+            if geraet_key:
+                tipps = GERAETE_INFO[geraet_key].get("basis_tipps", [])
+                st.markdown("**" + geraet_key.title() + "**")
+                st.markdown("### Hier ist wie du es reparierst:")
+            else:
+                tipps = ALLGEMEINE_TIPPS
+                st.markdown("### Allgemeine Tipps:")
+
+            tipps_anzeigen(tipps)
+
+            if not st.session_state["frage_geladen"]:
+                with st.spinner("Suche online nach weiteren Infos ..."):
+                    quellen = duckduckgo_suche(frage + " Reparatur Lösung")
+                    st.session_state["frage_quellen"] = quellen
+                    st.session_state["frage_geladen"] = True
+
+            if st.session_state["frage_quellen"]:
+                st.markdown("### Weitere Infos im Web:")
+                quellen_anzeigen(st.session_state["frage_quellen"])
+
+            if st.button("← Zurück zur Übersicht"):
+                zur_startseite()
+                st.rerun()
+
+        # ── Foto hochladen (direkt auf der Startseite) ──
+        else:
+            st.markdown("### Foto hochladen & Problem beschreiben")
 
             modus = st.radio(
                 "KI-Modell wählen:",
@@ -717,14 +786,8 @@ else:
                 key="problem_input",
             )
 
-            col_btn1, col_btn2 = st.columns(2)
-            with col_btn1:
-                analyse_btn = st.button("Analysieren & Lösung suchen",
-                                        use_container_width=True, type="primary")
-            with col_btn2:
-                if st.button("Schließen", use_container_width=True):
-                    st.session_state["upload_modal_offen"] = False
-                    st.rerun()
+            analyse_btn = st.button("Analysieren & Lösung suchen",
+                                    use_container_width=True, type="primary")
 
             if analyse_btn:
                 if not uploaded_file:
@@ -850,52 +913,6 @@ else:
                         quellen_anzeigen(quellen)
                     else:
                         st.info("Keine Web-Quellen gefunden. Versuche eine genauere Beschreibung.")
-
-        # ── FALL 2: Oft gefragt ────────────────────
-        elif st.session_state["aktive_frage"]:
-            frage = st.session_state["aktive_frage"]
-            st.markdown("### " + frage)
-            st.markdown("---")
-
-            geraet_key = None
-            for key in GERAETE_INFO:
-                if key in frage.lower():
-                    geraet_key = key
-                    break
-
-            if geraet_key:
-                tipps = GERAETE_INFO[geraet_key].get("basis_tipps", [])
-                st.markdown("**" + geraet_key.title() + "**")
-                st.markdown("### Hier ist wie du es reparierst:")
-            else:
-                tipps = ALLGEMEINE_TIPPS
-                st.markdown("### Allgemeine Tipps:")
-
-            tipps_anzeigen(tipps)
-
-            if not st.session_state["frage_geladen"]:
-                with st.spinner("Suche online nach weiteren Infos ..."):
-                    quellen = duckduckgo_suche(frage + " Reparatur Lösung")
-                    st.session_state["frage_quellen"] = quellen
-                    st.session_state["frage_geladen"] = True
-
-            if st.session_state["frage_quellen"]:
-                st.markdown("### Weitere Infos im Web:")
-                quellen_anzeigen(st.session_state["frage_quellen"])
-
-            if st.button("← Zurück zur Übersicht"):
-                st.session_state["aktive_frage"]  = None
-                st.session_state["frage_quellen"] = []
-                st.session_state["frage_geladen"] = False
-                st.rerun()
-
-        # ── FALL 3: Startansicht ───────────────────
-        else:
-            with st.container(key="start_upload"):
-                if st.button("Foto hochladen & Problem beschreiben", key="start_upload_btn"):
-                    st.session_state["upload_modal_offen"] = True
-                    st.session_state["aktive_frage"]       = None
-                    st.rerun()
 
 # ─────────────────────────────────────────────────────────────
 # FOOTER
