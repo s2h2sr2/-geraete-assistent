@@ -400,14 +400,15 @@ def tipps_anzeigen(liste):
         )
 
 
-def nav_zeile(icon_key, text, key):
-    """Eine Navigationszeile: Icon links, Taste rechts. Gibt True zurück, wenn geklickt."""
+def nav_zeile(icon_key, text, key, hoch=0):
+    """Eine Navigationszeile: Icon links, Taste rechts. hoch = Pixel nach oben."""
     spalte_icon, spalte_taste = st.columns([1, 4], vertical_alignment="center")
     with spalte_icon:
         url = png_als_data_url(icon_key)
         if url:
             st.markdown(
-                '<img src="' + url + '" style="width:40px; height:40px; object-fit:contain;">',
+                '<img src="' + url + '" style="width:38px; height:38px; '
+                'object-fit:contain; position:relative; top:-' + str(hoch) + 'px;">',
                 unsafe_allow_html=True
             )
     with spalte_taste:
@@ -438,7 +439,7 @@ html, body, .stApp,
 }
 
 .title-row {
-    --titel-hoehe: min(7vw, 8rem);
+    --titel-hoehe: min(10.5vw, 12rem);
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
@@ -626,13 +627,10 @@ with st.sidebar:
     if nav_zeile("home", "Home", "nav_home"):
         zur_startseite()
         st.rerun()
-    if nav_zeile("hochladen", "Foto hochladen", "nav_hochladen"):
-        zur_startseite()
-        st.rerun()
-    if nav_zeile("historie", "Historie", "nav_historie"):
+    if nav_zeile("historie", "Historie", "nav_historie", hoch=6):
         st.session_state["ansicht"] = "historie"
         st.rerun()
-    if nav_zeile("einstellungen", "Einstellungen", "nav_einstellungen"):
+    if nav_zeile("einstellungen", "Einstellungen", "nav_einstellungen", hoch=6):
         st.session_state["ansicht"] = "einstellungen"
         st.rerun()
 
