@@ -16,9 +16,7 @@ from tensorflow import keras
 GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
 GEMINI_MODELLE = [
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite"
 ]
 
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
@@ -42,7 +40,8 @@ ICON_STICHWORTE = {
 GERAETE_INFO = {
     "waschmaschine": {
         "basis_tipps": [
-            "**Sicherheit:** Strom ausschalten vor jeder Reparatur!",
+            "Sicherheit zuerst! 
+            Strom ausschalten vor jeder Reparatur!",
             "Prüfe ob der Schlauch geknickt oder verstopft ist.",
             "Reinige den Filter regelmäßig (unten vorne hinter einer Klappe).",
             "Prüfe ob die Maschine waagerecht steht.",
@@ -51,7 +50,8 @@ GERAETE_INFO = {
     },
     "kühlschrank": {
         "basis_tipps": [
-            "**Sicherheit:** Stecker ziehen vor jeder Reparatur!",
+            "Sicherheit zuerst! 
+            Stecker ziehen vor jeder Reparatur!",
             "Halte mindestens 5 cm Abstand zur Wand für Belüftung.",
             "Reinige die Kühlrippen hinten regelmäßig.",
             "Prüfe die Türdichtung auf Risse oder Undichtigkeiten.",
@@ -60,7 +60,8 @@ GERAETE_INFO = {
     },
     "toaster": {
         "basis_tipps": [
-            "**Sicherheit:** Stecker ziehen vor jeder Reinigung!",
+            "Sicherheit zuerst! 
+            Stecker ziehen vor jeder Reinigung!",
             "Leere die Krümelschublade regelmäßig – Brandgefahr!",
             "Führe niemals Metallgegenstände in den Toaster ein.",
             "Reinige regelmäßig mit einem trockenen Tuch.",
@@ -69,7 +70,8 @@ GERAETE_INFO = {
     },
     "airfryer": {
         "basis_tipps": [
-            "**Sicherheit:** Stecker ziehen nach dem Gebrauch!",
+            "Sicherheit zuerst! 
+            Stecker ziehen nach dem Gebrauch!",
             "Reinige Korb und Schublade nach jeder Nutzung.",
             "Schüttele den Korb während des Garens.",
             "Stelle den Airfryer auf einen hitzebeständigen Untergrund.",
@@ -79,7 +81,8 @@ GERAETE_INFO = {
 }
 
 ALLGEMEINE_TIPPS = [
-    "**Sicherheit zuerst:** Gerät vom Strom trennen vor jeder Reparatur!",
+    "Sicherheit zuerst! 
+    Gerät vom Strom trennen vor jeder Reparatur!",
     "Lies die Bedienungsanleitung des Herstellers.",
     "Prüfe ob das Gerät noch Garantie hat.",
     "Bei elektrischen Problemen: Fachmann hinzuziehen.",
@@ -400,14 +403,14 @@ def tipps_anzeigen(liste):
         )
 
 
-def nav_zeile(icon_key, text, key, hoch=0):
+def nav_zeile(icon_key, text, key, hoch=0, groesse=38):
     """Eine Navigationszeile: Icon links, Taste rechts. hoch = Pixel nach oben."""
     spalte_icon, spalte_taste = st.columns([1, 4], vertical_alignment="center")
     with spalte_icon:
         url = png_als_data_url(icon_key)
         if url:
             st.markdown(
-                '<img src="' + url + '" style="width:38px; height:38px; '
+                '<img src="' + url + '" style="width:' + str(groesse) + 'px; height:' + str(groesse) + 'px; '
                 'object-fit:contain; position:relative; top:-' + str(hoch) + 'px;">',
                 unsafe_allow_html=True
             )
