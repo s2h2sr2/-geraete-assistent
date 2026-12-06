@@ -7,7 +7,6 @@ import urllib.parse
 import numpy as np
 import base64
 import os
-import tensorflow as tf
 from tensorflow import keras
 
 # ─────────────────────────────────────────────────────────────
@@ -15,13 +14,22 @@ from tensorflow import keras
 # ─────────────────────────────────────────────────────────────
 
 HF_API_TOKEN = st.secrets.get("HF_API_TOKEN", "")
-HF_API_URL = "https://router.huggingface.co/v1/chat/completions"
+HF_API_URL   = "https://router.huggingface.co/v1/chat/completions"
+
+# Diese Modelle werden nacheinander probiert, bis eins funktioniert
+HF_MODELLE = [
+    "Qwen/Qwen2.5-VL-72B-Instruct",
+    "Qwen/Qwen2.5-VL-7B-Instruct",
+    "Qwen/Qwen2.5-VL-32B-Instruct",
+    "Qwen/Qwen2.5-VL-72B-Instruct:hyperbolic",
+    "Qwen/Qwen2.5-VL-7B-Instruct:hyperbolic",
+]
 
 # Eigenes Modell – nur 4 Klassen
 GERAETE_KLASSEN = ["waschmaschine", "toaster", "kühlschrank", "airfryer"]
 
 # ─────────────────────────────────────────────────────────────
-# BASIS-TIPPS PRO GERÄTEKATEGORIE (für bekannte Geräte)
+# BASIS-TIPPS PRO GERÄTEKATEGORIE
 # ─────────────────────────────────────────────────────────────
 
 GERAETE_INFO = {
@@ -67,7 +75,6 @@ GERAETE_INFO = {
     },
 }
 
-# Allgemeine Sicherheitstipps für unbekannte Geräte
 ALLGEMEINE_TIPPS = [
     "⚠️ **Sicherheit zuerst:** Gerät vom Strom trennen vor jeder Reparatur!",
     "Lies die Bedienungsanleitung des Herstellers.",
@@ -84,9 +91,8 @@ ALLGEMEINE_TIPPS = [
 def lade_geraete_modell():
     modell_pfad = os.path.join(os.path.dirname(__file__), "models", "mein_model.h5")
     try:
-        modell = keras.models.load_model(modell_pfad)
-        return modell
-    except Exception as e:
+        return keras.models.load_model(modell_pfad, compile=False)
+    except Exception:
         return None
 
 
@@ -95,14 +101,16 @@ def lade_geraete_modell():
 # ─────────────────────────────────────────────────────────────
 
 def bild_zu_base64(image: Image.Image) -> str:
+    """Verkleinert das Bild und wandelt es in Base64 (JPEG) um."""
+    image = image.convert("RGB")
+    image.thumbnail((1024, 1024))
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
+    image.save(buffer, format="JPEG", quality=85)
     return base64.b64encode(buffer.getvalue()).decode("utf-8")
 
 
 # ── VERSION A: Eigenes Keras-Modell (nur 4 Geräte) ───────────
-def geraet_erkennen_version_a(image: Image.Image, modell) -> tuple[str, float, list]:
-    """Erkennt Gerät mit eigenem H5-Modell – nur 4 Klassen."""
+def geraet_erkennen_version_a(image: Image.Image, modell):
     img_resized = image.convert("RGB").resize((224, 224))
     img_array   = np.array(img_resized, dtype=np.float32)
     img_array   = (img_array / 127.5) - 1.0
@@ -121,18 +129,21 @@ def geraet_erkennen_version_a(image: Image.Image, modell) -> tuple[str, float, l
     return geraet, konfidenz, alle
 
 
-# ── VERSION B: Qwen2.5-VL (unbegrenzte Geräte) ───────────────
+# ── VERSION B: Qwen2.5-VL über Hugging Face ──────────────────
 def geraet_erkennen_version_b(image: Image.Image) -> dict:
     """Erkennt Gerät, Hersteller und Modell mit Qwen2.5-VL."""
+    fehler_antwort = {
+        "geraet":       "Unbekannt",
+        "hersteller":   "Unbekannt",
+        "modell":       "Unbekannt",
+        "modellnummer": "",
+        "roh_antwort":  "",
+        "fehler":       True,
+    }
+
     if not HF_API_TOKEN:
-        return {
-            "geraet":       "Unbekannt",
-            "hersteller":   "Unbekannt",
-            "modell":       "Unbekannt",
-            "modellnummer": "",
-            "roh_antwort":  "Kein HF_API_TOKEN gesetzt.",
-            "fehler":       True,
-        }
+        fehler_antwort["roh_antwort"] = "Kein HF_API_TOKEN gesetzt."
+        return fehler_antwort
 
     img_b64 = bild_zu_base64(image)
 
@@ -153,66 +164,69 @@ def geraet_erkennen_version_b(image: Image.Image) -> dict:
 
     headers = {
         "Authorization": f"Bearer {HF_API_TOKEN}",
-        "Content-Type":  "application/json"
+        "Content-Type":  "application/json",
     }
 
-    payload = {
-        "model": "Qwen/Qwen2.5-VL-7B-Instruct",
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url",
-                 "image_url": {"url": f"data:image/png;base64,{img_b64}"}}
-            ]
-        }],
-        "max_tokens": 400,
-        "temperature": 0.2,
+    text = None
+    fehler_liste = []
+
+    for modell_id in HF_MODELLE:
+        payload = {
+            "model": modell_id,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url",
+                     "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}},
+                ],
+            }],
+            "max_tokens": 400,
+            "temperature": 0.2,
+        }
+        try:
+            response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=90)
+            if not response.ok:
+                fehler_liste.append(f"{modell_id} → {response.status_code}: {response.text[:200]}")
+                continue
+            result = response.json()
+            text = result["choices"][0]["message"]["content"]
+            break
+        except Exception as e:
+            fehler_liste.append(f"{modell_id} → {e}")
+
+    if text is None:
+        fehler_antwort["roh_antwort"] = "\n".join(fehler_liste)
+        return fehler_antwort
+
+    # Werte aus Antwort extrahieren
+    geraet      = "Unbekannt"
+    hersteller  = "Unbekannt"
+    modell_name = "Unbekannt"
+    modellnr    = ""
+
+    for zeile in text.split("\n"):
+        z = zeile.replace("**", "").strip()
+        if z.startswith("Gerät:"):
+            geraet = z.replace("Gerät:", "").strip()
+        elif z.startswith("Hersteller:"):
+            hersteller = z.replace("Hersteller:", "").strip()
+        elif z.startswith("Modellnummer:"):
+            modellnr = z.replace("Modellnummer:", "").strip()
+        elif z.startswith("Modell:"):
+            modell_name = z.replace("Modell:", "").strip()
+
+    return {
+        "geraet":       geraet,
+        "hersteller":   hersteller,
+        "modell":       modell_name,
+        "modellnummer": modellnr,
+        "roh_antwort":  text,
+        "fehler":       False,
     }
 
-    try:
-        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=60)
-        response.raise_for_status()
-        result = response.json()
-        text = result["choices"][0]["message"]["content"]
 
-        # Werte aus Antwort extrahieren
-        geraet      = "Unbekannt"
-        hersteller  = "Unbekannt"
-        modell_name = "Unbekannt"
-        modellnr    = ""
-
-        for zeile in text.split("\n"):
-            z = zeile.replace("**", "").strip()
-            if z.startswith("Gerät:"):
-                geraet      = z.replace("Gerät:", "").strip()
-            elif z.startswith("Hersteller:"):
-                hersteller  = z.replace("Hersteller:", "").strip()
-            elif z.startswith("Modellnummer:"):
-                modellnr    = z.replace("Modellnummer:", "").strip()
-            elif z.startswith("Modell:"):
-                modell_name = z.replace("Modell:", "").strip()
-
-        return {
-            "geraet":       geraet,
-            "hersteller":   hersteller,
-            "modell":       modell_name,
-            "modellnummer": modellnr,
-            "roh_antwort":  text,
-            "fehler":       False,
-        }
-
-    except Exception as e:
-        return {
-            "geraet":       "Unbekannt",
-            "hersteller":   "Unbekannt",
-            "modell":       "Unbekannt",
-            "modellnummer": "",
-            "roh_antwort":  f"Fehler: {e}",
-            "fehler":       True,
-        }
-
-def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list[dict]:
+def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list:
     headers = {"User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -236,8 +250,10 @@ def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list[dict]:
         titel   = titel_tag.get_text(strip=True)
         link    = titel_tag.get("href", "")
         snippet = snippet_tag.get_text(strip=True) if snippet_tag else ""
-        if link.startswith("//duckduckgo.com/l/?uddg="):
+        if "uddg=" in link:
             link = urllib.parse.unquote(link.split("uddg=")[-1].split("&")[0])
+        if link.startswith("//"):
+            link = "https:" + link
         if titel and link:
             ergebnisse.append({"titel": titel, "link": link, "snippet": snippet})
         if len(ergebnisse) >= anzahl:
@@ -245,9 +261,7 @@ def duckduckgo_suche(suchanfrage: str, anzahl: int = 6) -> list[dict]:
     return ergebnisse
 
 
-def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str) -> tuple[list, list[dict]]:
-    """Online-Lösung suchen – je mehr Infos, desto präziser."""
-    # Basis-Tipps: bekannte Geräte aus eigener DB, sonst allgemeine Tipps
+def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str):
     geraet_lower = geraet.lower()
     tipps = None
     for key in GERAETE_INFO:
@@ -257,7 +271,6 @@ def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str)
     if tipps is None:
         tipps = ALLGEMEINE_TIPPS
 
-    # Suchbegriff so präzise wie möglich bauen
     such_teile = [geraet]
     if hersteller not in ("Unbekannt", "Nicht erkannt", ""):
         such_teile.append(hersteller)
@@ -269,7 +282,6 @@ def loesung_suchen(geraet: str, hersteller: str, modell_name: str, problem: str)
     suchbegriff = " ".join(" ".join(such_teile).split()[:14])
     quellen = duckduckgo_suche(suchbegriff)
 
-    # Fallback: breiter suchen
     if not quellen:
         quellen = duckduckgo_suche(f"{geraet} {problem[:60]} Reparatur")
 
@@ -283,9 +295,6 @@ def cache_speichern(schluessel: str, tipps: list, quellen: list):
     if "lösungs_cache" not in st.session_state:
         st.session_state["lösungs_cache"] = {}
     st.session_state["lösungs_cache"][schluessel] = {"tipps": tipps, "quellen": quellen}
-
-def cache_laden(schluessel: str):
-    return st.session_state.get("lösungs_cache", {}).get(schluessel, None)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -425,14 +434,12 @@ textarea, input {
 # ─────────────────────────────────────────────────────────────
 
 defaults = {
-    "ansicht":             "home",
-    "zuletzt_gesucht":     [],
-    "upload_modal_offen":  False,
-    "aktive_frage":        None,
-    "frage_quellen":       [],
-    "frage_geladen":       False,
-    "problem_input_wert":  "",
-    "aktiver_modus":       "Version B",   # Standard: Qwen (mehr Geräte)
+    "ansicht":            "home",
+    "zuletzt_gesucht":    [],
+    "upload_modal_offen": False,
+    "aktive_frage":       None,
+    "frage_quellen":      [],
+    "frage_geladen":      False,
     "oft_gefragt": [
         "Waschmaschine schleudert nicht",
         "Kühlschrank kühlt nicht mehr richtig",
@@ -513,6 +520,7 @@ if ansicht == "profil":
     st.markdown('<div class="card"><h4>Dein Profil</h4><p>Gespeicherte Geräte erscheinen hier.</p></div>', unsafe_allow_html=True)
     if st.button("← Zurück"):
         st.session_state["ansicht"] = "home"
+        st.rerun()
 
 # ── HISTORIE ─────────────────────────────────────────────────
 elif ansicht == "historie":
@@ -537,6 +545,7 @@ elif ansicht == "historie":
         st.info("Noch keine gespeicherten Lösungen.")
     if st.button("← Zurück"):
         st.session_state["ansicht"] = "home"
+        st.rerun()
 
 # ── EINSTELLUNGEN ─────────────────────────────────────────────
 elif ansicht == "einstellungen":
@@ -547,6 +556,7 @@ elif ansicht == "einstellungen":
         st.success("Cache geleert!")
     if st.button("← Zurück"):
         st.session_state["ansicht"] = "home"
+        st.rerun()
 
 # ── HAUPTSEITE ────────────────────────────────────────────────
 else:
@@ -556,15 +566,17 @@ else:
         st.markdown("### 🔥 Oft gefragt")
         for frage in st.session_state["oft_gefragt"]:
             if st.button(f"❓ {frage}", key=f"frage_{frage}", use_container_width=True):
-                st.session_state["aktive_frage"]      = frage
-                st.session_state["frage_quellen"]     = []
-                st.session_state["frage_geladen"]     = False
+                st.session_state["aktive_frage"]       = frage
+                st.session_state["frage_quellen"]      = []
+                st.session_state["frage_geladen"]      = False
                 st.session_state["upload_modal_offen"] = False
+                st.rerun()
 
         st.markdown("---")
         if st.button("📷 Foto hochladen & Problem beschreiben", use_container_width=True):
             st.session_state["upload_modal_offen"] = not st.session_state["upload_modal_offen"]
             st.session_state["aktive_frage"]       = None
+            st.rerun()
 
     with col_rechts:
 
@@ -572,7 +584,6 @@ else:
         if st.session_state["upload_modal_offen"]:
             st.markdown("### 📷 Gerät fotografieren & Problem beschreiben")
 
-            # Modusauswahl
             modus = st.radio(
                 "🤖 KI-Modell wählen:",
                 options=["Version B: Qwen2.5-VL (alle Geräte)", "Version A: Eigenes Modell (4 Geräte)"],
@@ -593,10 +604,7 @@ else:
                 key="foto_upload"
             )
 
-            def problem_geaendert():
-                st.session_state["problem_input_wert"] = st.session_state["problem_input"]
-
-            st.text_area(
+            problem_text = st.text_area(
                 "Was ist das Problem?",
                 placeholder=(
                     "z. B. 'Schleudert nicht mehr.'\n"
@@ -605,8 +613,6 @@ else:
                 ),
                 height=100,
                 key="problem_input",
-                value=st.session_state["problem_input_wert"],
-                on_change=problem_geaendert
             )
 
             col_btn1, col_btn2 = st.columns(2)
@@ -616,12 +622,9 @@ else:
             with col_btn2:
                 if st.button("✖ Schließen", use_container_width=True):
                     st.session_state["upload_modal_offen"] = False
-                    st.session_state["problem_input_wert"] = ""
                     st.rerun()
 
             if analyse_btn:
-                problem_text = st.session_state["problem_input_wert"]
-
                 if not uploaded_file:
                     st.warning("⚠️ Bitte zuerst ein Foto hochladen.")
                 elif not problem_text.strip():
@@ -631,9 +634,7 @@ else:
                     st.image(image, caption="Dein Gerät", use_container_width=True)
                     st.markdown("---")
 
-                    # ════════════════════════════════════════
-                    # VERSION B: Qwen2.5-VL
-                    # ════════════════════════════════════════
+                    # ════════ VERSION B ════════
                     if version_b:
                         st.markdown('<span class="version-badge-b">🧠 Version B: Qwen2.5-VL</span>', unsafe_allow_html=True)
 
@@ -645,13 +646,21 @@ else:
                             info = geraet_erkennen_version_b(image)
 
                         if info["fehler"]:
-                            st.error(f"❌ Fehler: {info['roh_antwort']}")
+                            st.error("❌ Die Erkennung hat nicht geklappt:")
+                            st.code(info["roh_antwort"])
                             st.stop()
 
                         geraet      = info["geraet"]
                         hersteller  = info["hersteller"]
                         modell_name = info["modell"]
                         modellnr    = info.get("modellnummer", "")
+
+                        modellnr_zeile = ""
+                        if modellnr:
+                            modellnr_zeile = (
+                                "<tr><td style='color:#FF914D;font-weight:700;padding:5px 14px 5px 0;'>"
+                                "🔢 Modellnr.</td><td>" + modellnr + "</td></tr>"
+                            )
 
                         st.success("✅ Gerät erkannt!")
                         st.markdown("### 🏷️ Erkanntes Gerät:")
@@ -670,14 +679,12 @@ else:
             <td style="color:#FF914D; font-weight:700; padding:5px 14px 5px 0;">📋 Modell</td>
             <td>{modell_name}</td>
         </tr>
-        {"<tr><td style='color:#FF914D;font-weight:700;padding:5px 14px 5px 0;'>🔢 Modellnr.</td><td>" + modellnr + "</td></tr>" if modellnr and modellnr != "" else ""}
+        {modellnr_zeile}
     </table>
 </div>
 """, unsafe_allow_html=True)
 
-                    # ════════════════════════════════════════
-                    # VERSION A: Eigenes Keras-Modell
-                    # ════════════════════════════════════════
+                    # ════════ VERSION A ════════
                     else:
                         st.markdown('<span class="version-badge-a">🏠 Version A: Eigenes Modell</span>', unsafe_allow_html=True)
 
@@ -710,13 +717,10 @@ else:
                                 g_emoji = GERAETE_INFO.get(g, {}).get("emoji", "🔧")
                                 st.progress(int(w), text=f"{g_emoji} {g.title()}: {w:.1f}%")
 
-                    # ════════════════════════════════════════
-                    # ONLINE-SUCHE (beide Versionen)
-                    # ════════════════════════════════════════
+                    # ════════ ONLINE-SUCHE ════════
                     with st.spinner(f"🌐 Suche online nach Lösung für {geraet} {hersteller} {modell_name} ..."):
                         tipps, quellen = loesung_suchen(geraet, hersteller, modell_name, problem_text)
 
-                    # Zuletzt gesucht
                     kurz = f"{geraet}: {problem_text[:30]}..."
                     if kurz not in st.session_state["zuletzt_gesucht"]:
                         st.session_state["zuletzt_gesucht"].append(kurz)
@@ -751,7 +755,6 @@ else:
             st.markdown(f"### ❓ {frage}")
             st.markdown("---")
 
-            # Passendes Gerät aus Frage erkennen
             geraet_key = None
             for key in GERAETE_INFO:
                 if key in frage.lower():
@@ -764,18 +767,15 @@ else:
                 tipps = info.get("basis_tipps", [])
                 st.markdown(f"**{emoji} {geraet_key.title()}**")
                 st.markdown("### 🛠️ Hier ist wie du es reparierst:")
-                for i, tipp in enumerate(tipps, 1):
-                    st.markdown(
-                        f'<div class="tipp-box"><b>Schritt {i}:</b> {tipp}</div>',
-                        unsafe_allow_html=True
-                    )
             else:
+                tipps = ALLGEMEINE_TIPPS
                 st.markdown("### 🛠️ Allgemeine Tipps:")
-                for i, tipp in enumerate(ALLGEMEINE_TIPPS, 1):
-                    st.markdown(
-                        f'<div class="tipp-box"><b>Schritt {i}:</b> {tipp}</div>',
-                        unsafe_allow_html=True
-                    )
+
+            for i, tipp in enumerate(tipps, 1):
+                st.markdown(
+                    f'<div class="tipp-box"><b>Schritt {i}:</b> {tipp}</div>',
+                    unsafe_allow_html=True
+                )
 
             if not st.session_state["frage_geladen"]:
                 with st.spinner("🌐 Suche online nach weiteren Infos ..."):
